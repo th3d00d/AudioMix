@@ -8,10 +8,34 @@
     <ImplicitUsings>enable</ImplicitUsings>
 	<ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
 	<TieredPGO>false</TieredPGO>
+	<ApplicationIcon>AudioMix.ico</ApplicationIcon>
+	<Product>AudioMix</Product>
+	<Description>Software based audiomix for chat/game audio with two playback devices</Description>
+	<Copyright>Copyright © 2026 th3d00d</Copyright>
+	<Authors>th3d00d</Authors>
   </PropertyGroup>
 
   <ItemGroup>
+    <Content Include="AudioMix.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="NAudio.Wasapi" Version="3.1.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Update="Properties\Settings.Designer.cs">
+      <DesignTimeSharedInput>True</DesignTimeSharedInput>
+      <AutoGen>True</AutoGen>
+      <DependentUpon>Settings.settings</DependentUpon>
+    </Compile>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="Properties\Settings.settings">
+      <Generator>SettingsSingleFileGenerator</Generator>
+      <LastGenOutput>Settings.Designer.cs</LastGenOutput>
+    </None>
   </ItemGroup>
 
 </Project>

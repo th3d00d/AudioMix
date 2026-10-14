@@ -29,7 +29,7 @@ internal sealed class SettingsForm : Form
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
         Text = "AudioMix";
-        Icon = SystemIcons.Application;
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
@@ -170,6 +170,20 @@ internal sealed class SettingsForm : Form
         control.Margin = new Padding(3, 8, 3, 8);
         table.Controls.Add(control);
         table.SetColumnSpan(control, 2);
+    }
+
+    private void InitializeComponent()
+    {
+        System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(SettingsForm));
+        SuspendLayout();
+        // 
+        // SettingsForm
+        // 
+        ClientSize = new Size(284, 261);
+        Icon = resources.GetObject("$this.Icon") as Icon ?? SystemIcons.Application;
+        Name = "SettingsForm";
+        ResumeLayout(false);
+
     }
 
     private static void AddLabeled(TableLayoutPanel table, string text, Control control)

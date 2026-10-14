@@ -37,7 +37,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         _tray = new NotifyIcon
         {
-            Icon = SystemIcons.Application,   // später durch ein eigenes Symbol ersetzbar
+            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application,
             Text = "AudioMix",
             ContextMenuStrip = menu,
             Visible = true
