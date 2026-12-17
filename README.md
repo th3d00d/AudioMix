@@ -30,9 +30,9 @@ Changes take effect immediately, there is no save button. The two devices have t
 
 Below the device selection, a line shows the range both devices currently move in, for example `Device 1: 20 % → 100 %, device 2: 100 % → 10 %`. It updates as soon as you change a minimum volume or switch it on or off. Without a minimum, the range of that device ends at 0 %.
 
-If you close the window, AudioMix keeps running in the tray. Double-click the icon or use "Settings ..." in the context menu to open it again, "Active" switches the linking on and off, and "Exit" quits the program. If you start AudioMix a second time, the window of the running instance opens instead.
+If you close the window, AudioMix keeps running in the tray. Double-click the icon or use "Settings ..." in the context menu to open it again, "Enabled" switches the linking on and off, and "Exit" quits the program. If you start AudioMix a second time, the window of the running instance opens instead.
 
-With "Start with Windows" the program adds itself to the autostart of the current user (no administrator rights needed) and then starts without a window in the tray.
+With "Autostart on startup as background application" the program adds itself to the autostart of the current user (no administrator rights needed) and then starts without a window in the tray.
 
 If one of the devices is not connected at the moment, for example a Bluetooth headset, AudioMix waits and carries on by itself as soon as the device is back.
 
