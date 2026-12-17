@@ -11,7 +11,13 @@ public sealed record AudioDevice(string Id, string Name, bool Available = true)
 }
 
 /// <summary>
-/// Hält die Lautstärke von Gerät 2 immer auf (100 % - Lautstärke von Gerät 1).
+/// Keeps the volume of device 2 opposite to the volume of device 1 (device 1 is the "knob").
+/// Without minimum volumes that is simply: device 2 = 100 % - device 1.
+///
+/// With minimum volumes, device 1 can't be turned below its minimum, and the usable range of
+/// device 1 (minimum..100 %) is stretched over the full range of device 2 (100 %..minimum),
+/// so the knob always sweeps the complete mix from "only device 2" to "only device 1",
+/// while neither device ever drops below its own minimum.
 ///
 /// Komplett ereignisgesteuert: Windows meldet jede Lautstärke-/Stummschalt-Änderung per Callback.
 /// Ohne Änderung läuft hier kein Code (kein Polling, kein Dauer-Timer).
@@ -38,7 +44,9 @@ public sealed class VolumeBalancer : IDisposable
     private MMDevice? _devA, _devB;
     private AudioEndpointVolume? _volA, _volB;
     private bool _lastMuteA;
-    private float _lastTarget = -1f, _lastReadBack = -1f;
+    private float _minA, _minB;   // minimum volumes as fraction 0..1 (see Apply)
+    private float _lastTargetA = -1f, _lastReadBackA = -1f;
+    private float _lastTargetB = -1f, _lastReadBackB = -1f;
 
     public string Status { get; private set; } = "Disabled";
     public event Action? StatusChanged;
@@ -77,6 +85,25 @@ public sealed class VolumeBalancer : IDisposable
         lock (_gate)
         {
             if (_disposed) return;
+
+            // If only the minimum volumes changed (e.g. while clicking through the spin boxes),
+            // there is no need to reconnect: just recalculate. A reconnect would also reset
+            // the mute state of device 2 every time.
+            bool onlyMinimumsChanged = _volA is not null && _volB is not null
+                && _active == settings.Enabled
+                && _syncMute == settings.SyncMute
+                && _idA == settings.DeviceAId
+                && _idB == settings.DeviceBId;
+
+            _minA = ToFraction(settings.EffectiveMinVolumeAPercent);
+            _minB = ToFraction(settings.EffectiveMinVolumeBPercent);
+
+            if (onlyMinimumsChanged)
+            {
+                Sync();
+                return;
+            }
+
             _active = settings.Enabled;
             _idA = settings.DeviceAId;
             _idB = settings.DeviceBId;
@@ -112,7 +139,10 @@ public sealed class VolumeBalancer : IDisposable
 
             _volA = _devA.AudioEndpointVolume;
             _volB = _devB.AudioEndpointVolume;
-            _volB.NotificationGuid = OwnContext;   // alle Änderungen an Gerät 2 tragen unsere Kennung
+            // All changes we make to either device carry our marker (device 1 is corrected too
+            // when it is turned below its minimum).
+            _volA.NotificationGuid = OwnContext;
+            _volB.NotificationGuid = OwnContext;
 
             _volA.OnVolumeNotification += HandleVolumeNotification;
             _volB.OnVolumeNotification += HandleVolumeNotification;
@@ -141,7 +171,8 @@ public sealed class VolumeBalancer : IDisposable
         SafeDispose(_devB);
         _devA = _devB = null;
 
-        _lastTarget = _lastReadBack = -1f;
+        _lastTargetA = _lastReadBackA = -1f;
+        _lastTargetB = _lastReadBackB = -1f;
     }
 
     // ---------------------------------------------------------------- Lautstärke-Ereignisse
@@ -168,28 +199,23 @@ public sealed class VolumeBalancer : IDisposable
         }
     }
 
-    /// <summary>Gleicht Gerät 2 an Gerät 1 an. Nur unter lock aufrufen.</summary>
+    /// <summary>
+    /// Calculates the target volumes of both devices from the current volume of device 1 and
+    /// applies them. Only call under lock.
+    /// </summary>
     private void Sync()
     {
         if (_volA is null || _volB is null) return;
 
         try
         {
-            // Lautstärke: Gerät 2 = 100 % - Gerät 1.
-            // Gilt auch, wenn Gerät 2 von außen verstellt wurde -> springt zurück.
-            float target = Math.Clamp(1f - _volA.MasterVolumeLevelScalar, 0f, 1f);
-            float current = _volB.MasterVolumeLevelScalar;
+            // The volume of device 1 is the mix position (that's what the knob changes).
+            // If it was pushed below its minimum, it is set back to the minimum.
+            // Device 2 is always set from the calculated mix, so it also jumps back when changed from outside.
+            CalculateMix(_volA.MasterVolumeLevelScalar, _minA, _minB, out float targetA, out float targetB);
 
-            // Manche Geräte haben grobe Lautstärke-Stufen und runden den gesetzten Wert.
-            // wenn sich nichts geändert hat, nicht erneut setzen.
-            bool isEcho = target == _lastTarget && current == _lastReadBack;
-
-            if (!isEcho && Math.Abs(current - target) > Tolerance)
-            {
-                _volB.MasterVolumeLevelScalar = target;
-                _lastTarget = target;
-                _lastReadBack = _volB.MasterVolumeLevelScalar;
-            }
+            SetVolume(_volA, targetA, ref _lastTargetA, ref _lastReadBackA);
+            SetVolume(_volB, targetB, ref _lastTargetB, ref _lastReadBackB);
 
             // Stummschaltung: nur reagieren, wenn sich der Zustand von Gerät 1 geändert hat.
             // (Wird Gerät 2 von außen stummgeschaltet, greifen wir bewusst nicht ein.)
@@ -208,6 +234,42 @@ public sealed class VolumeBalancer : IDisposable
             // Gerät ist gerade verschwunden – der Geräte-Callback löst gleich einen Reconnect aus.
         }
     }
+
+    /// <summary>
+    /// The mix: device 1 is limited to minA..100 %. Where it sits inside that range (0..1) decides
+    /// device 2, which runs the opposite way from 100 % down to minB.
+    /// With minA = minB = 0 this is the plain "device 2 = 100 % - device 1".
+    /// </summary>
+    /// <param name="knobVolume">Current volume of device 1 (0..1).</param>
+    /// <param name="minA">Minimum volume of device 1 (0..&lt;1).</param>
+    /// <param name="minB">Minimum volume of device 2 (0..&lt;1).</param>
+    internal static void CalculateMix(float knobVolume, float minA, float minB, out float volumeA, out float volumeB)
+    {
+        volumeA = Math.Clamp(knobVolume, minA, 1f);
+
+        float range = 1f - minA;
+        float position = range > 0f ? (volumeA - minA) / range : 1f;   // 0 = lowest, 1 = highest knob position
+
+        volumeB = Math.Clamp(minB + (1f - position) * (1f - minB), minB, 1f);
+    }
+
+    /// <summary>Sets a device to the target volume, unless it is already there (or the driver just rounded it).</summary>
+    private static void SetVolume(AudioEndpointVolume volume, float target, ref float lastTarget, ref float lastReadBack)
+    {
+        float current = volume.MasterVolumeLevelScalar;
+
+        // Some devices have coarse volume steps and round the value we set.
+        // If nothing has changed since our last attempt, don't set it again.
+        bool isEcho = target == lastTarget && current == lastReadBack;
+        if (isEcho || Math.Abs(current - target) <= Tolerance) return;
+
+        volume.MasterVolumeLevelScalar = target;
+        lastTarget = target;
+        lastReadBack = volume.MasterVolumeLevelScalar;
+    }
+
+    private static float ToFraction(int percent) =>
+        Math.Clamp(percent, 0, AppSettings.MaxMinVolumePercent) / 100f;
 
     // ---------------------------------------------------------------- Geräte-Ereignisse
 
