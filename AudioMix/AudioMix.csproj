@@ -13,6 +13,7 @@
 	<Description>Software based audiomix for chat/game audio with two playback devices</Description>
 	<Copyright>Copyright © 2026 th3d00d</Copyright>
 	<Authors>th3d00d</Authors>
+	<FileVersion>1.0.1</FileVersion>
   </PropertyGroup>
 
   <ItemGroup>
